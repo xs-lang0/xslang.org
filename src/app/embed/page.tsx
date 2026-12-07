@@ -5,7 +5,7 @@ import { XSEditor, type XSEditorHandle } from "@/components/xs-codemirror";
 import { useXSRuntime, type RuntimeChunk } from "@/components/use-xs-runtime";
 import { decodeWorkspace } from "@/lib/share";
 
-const RUNTIME_VERSION = "1.3.0";
+const RUNTIME_VERSION = "1.3.1";
 
 const FALLBACK = `println("paste a ?code=... to embed your own program")`;
 
