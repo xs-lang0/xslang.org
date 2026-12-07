@@ -1,8 +1,8 @@
 import { Wrap } from "@/components/wrap";
 import { CopyButton } from "@/components/copy-button";
-import { Markdown } from "@/components/markdown";
+import { Markdown, InlineMarkdown } from "@/components/markdown";
 import { H1, H2, P, Note } from "@/components/prose";
-import { fetchReleases, type Asset } from "@/lib/releases";
+import { fetchReleases, type Asset, type Release } from "@/lib/releases";
 
 export const metadata = { title: "Downloads" };
 export const revalidate = 300;
@@ -43,6 +43,55 @@ function DownloadRow({ label, asset }: { label: string; asset: Asset }) {
   );
 }
 
+/* A release body opens with a one-line summary; the rest is the
+   Added / Changed / Fixed lists. */
+function splitNotes(body: string): { summary: string; rest: string } {
+  const text = body.replace(/\r\n?/g, "\n").trim();
+  const cut = text.indexOf("\n\n");
+  const first = cut < 0 ? text : text.slice(0, cut);
+  if (/^[#\-*|]/.test(first) || first.includes("\n")) return { summary: "", rest: text };
+  return { summary: first, rest: cut < 0 ? "" : text.slice(cut + 2) };
+}
+
+function releaseDate(r: Release): string {
+  return new Date(r.published).toISOString().slice(0, 10);
+}
+
+function ReleaseNotes({ release, open }: { release: Release; open: boolean }) {
+  const { summary, rest } = splitNotes(release.body);
+  const head = (
+    <>
+      <span className="text-[16px] font-semibold tracking-tight text-[color:var(--text)]">{release.tag}</span>
+      <span className="font-mono text-[11.5px] text-[color:var(--text-faint)]">{releaseDate(release)}</span>
+    </>
+  );
+  const notes = rest ? (
+    <div className="mt-2 w-full max-w-full break-words" style={{ overflowWrap: "anywhere" }}>
+      <Markdown source={rest} compact />
+    </div>
+  ) : null;
+  if (open) {
+    return (
+      <article className="border-t border-[color:var(--rule-soft)] pt-5 mt-6">
+        <div className="flex items-baseline gap-3">{head}</div>
+        {summary && <p className="mt-1.5 text-[15px] leading-[1.6] text-[color:var(--text-muted)]"><InlineMarkdown text={summary} /></p>}
+        {notes}
+      </article>
+    );
+  }
+  return (
+    <details className="group border-t border-[color:var(--rule-soft)] py-3">
+      <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-3 gap-y-1">
+        {head}
+        {summary && <span className="text-[14px] text-[color:var(--text-muted)]"><InlineMarkdown text={summary} /></span>}
+        <span className="ml-auto font-mono text-[11px] text-[color:var(--link)] group-open:hidden">show</span>
+        <span className="ml-auto hidden font-mono text-[11px] text-[color:var(--link)] group-open:inline">hide</span>
+      </summary>
+      {notes}
+    </details>
+  );
+}
+
 export default async function DownloadsPage() {
   const releases = await fetchReleases();
   const latest = releases[0];
@@ -77,29 +126,24 @@ export default async function DownloadsPage() {
 
         <H2 id="verify">Verify</H2>
         <P>
-          Each release includes a SHA-256 sum file alongside the binary. Run <code>shasum -a 256 -c xs-{"<platform>"}.tar.gz.sha256</code> after downloading.
+          Each binary has a SHA-256 sum file next to it. Download both and run <code>shasum -a 256 -c xs-{"<platform>"}.sha256</code> (or <code>sha256sum -c</code>).
         </P>
 
         <H2 id="changelog">Changelog</H2>
-        {releases.slice(0, 20).map(r => (
-          <div key={r.tag} className="border-t border-[color:var(--rule-soft)] pt-5 mt-7 w-full max-w-full overflow-hidden">
-            <h3 className="text-[17px] font-semibold tracking-tight">{r.tag}</h3>
-            <p className="font-mono text-xs text-[color:var(--text-faint)] mb-3">{new Date(r.published).toISOString().slice(0, 10)}</p>
-            {r.body ? <div className="w-full max-w-full overflow-hidden break-words" style={{ overflowWrap: "anywhere" }}><Markdown source={r.body} compact /></div> : <p className="text-[color:var(--text-muted)]">no notes</p>}
-          </div>
-        ))}
-        {releases.length > 20 && (
-          <details className="mt-8">
-            <summary className="cursor-pointer text-[color:var(--link)]">show older releases</summary>
-            {releases.slice(20).map(r => (
-              <div key={r.tag} className="border-t border-[color:var(--rule-soft)] pt-5 mt-7 w-full max-w-full overflow-hidden">
-                <h3 className="text-[17px] font-semibold tracking-tight">{r.tag}</h3>
-                <p className="font-mono text-xs text-[color:var(--text-faint)] mb-3">{new Date(r.published).toISOString().slice(0, 10)}</p>
-                {r.body && <div className="w-full max-w-full overflow-hidden break-words" style={{ overflowWrap: "anywhere" }}><Markdown source={r.body} compact /></div>}
-              </div>
-            ))}
-          </details>
-        )}
+        {(() => {
+          const noted = releases.filter(r => r.body && r.body.trim());
+          const bare = releases.filter(r => !r.body || !r.body.trim());
+          return (
+            <>
+              {noted.map((r, i) => <ReleaseNotes key={r.tag} release={r} open={i < 3} />)}
+              {bare.length > 0 && (
+                <p className="border-t border-[color:var(--rule-soft)] pt-4 mt-2 text-[14px] text-[color:var(--text-muted)]">
+                  {bare[bare.length - 1].tag} to {bare[0].tag} came out before release notes were kept.
+                </p>
+              )}
+            </>
+          );
+        })()}
       </section>
     </Wrap>
   );

@@ -73,18 +73,20 @@ function renderInline(text: string): ReactNode {
   return parts.length === 1 && typeof parts[0] === "string" ? parts[0] : <>{parts}</>;
 }
 
+type ListItem = { text: string; sub: string[] };
+
 type MdBlock =
   | { type: "h1" | "h2" | "h3"; text: string }
   | { type: "p"; text: string }
   | { type: "code"; lang: string; body: string }
-  | { type: "ul"; items: string[] }
-  | { type: "ol"; items: string[] }
+  | { type: "ul"; items: ListItem[] }
+  | { type: "ol"; items: ListItem[] }
   | { type: "table"; head: string[]; rows: string[][] }
   | { type: "hr" }
   | { type: "blank" };
 
 function parseMd(src: string): MdBlock[] {
-  const lines = src.split("\n");
+  const lines = src.replace(/\r\n?/g, "\n").split("\n");
   const blocks: MdBlock[] = [];
   let i = 0;
 
@@ -129,23 +131,27 @@ function parseMd(src: string): MdBlock[] {
       continue;
     }
 
-    if (/^[-*]\s/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^[-*]\s/.test(lines[i])) {
-        items.push(lines[i].replace(/^[-*]\s+/, ""));
+    const bullet = /^[-*]\s/;
+    const numbered = /^\d+\.\s/;
+    if (bullet.test(line) || numbered.test(line)) {
+      const kind: "ul" | "ol" = bullet.test(line) ? "ul" : "ol";
+      const marker = kind === "ul" ? bullet : numbered;
+      const items: ListItem[] = [];
+      while (i < lines.length && marker.test(lines[i])) {
+        const item: ListItem = { text: lines[i].replace(kind === "ul" ? /^[-*]\s+/ : /^\d+\.\s+/, ""), sub: [] };
         i++;
+        /* indented lines belong to this item: a nested bullet starts a
+           sub-item, anything else continues the text it follows */
+        while (i < lines.length && /^\s{2,}\S/.test(lines[i])) {
+          const t = lines[i].trim();
+          if (/^[-*]\s/.test(t)) item.sub.push(t.replace(/^[-*]\s+/, ""));
+          else if (item.sub.length > 0) item.sub[item.sub.length - 1] += " " + t;
+          else item.text += " " + t;
+          i++;
+        }
+        items.push(item);
       }
-      blocks.push({ type: "ul", items });
-      continue;
-    }
-
-    if (/^\d+\.\s/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s/.test(lines[i])) {
-        items.push(lines[i].replace(/^\d+\.\s+/, ""));
-        i++;
-      }
-      blocks.push({ type: "ol", items });
+      blocks.push({ type: kind, items });
       continue;
     }
 
@@ -175,19 +181,26 @@ function parseMd(src: string): MdBlock[] {
 
 function renderBlocks(blocks: MdBlock[], compact: boolean): ReactNode[] {
   const out: ReactNode[] = [];
-  let listBuf: { type: "ul" | "ol"; items: string[] } | null = null;
+  let listBuf: { type: "ul" | "ol"; items: ListItem[] } | null = null;
   let idx = 0;
 
   const flushList = () => {
     if (!listBuf) return;
     const Tag = listBuf.type === "ul" ? "ul" : "ol";
-    const cls = listBuf.type === "ul"
-      ? "list-disc pl-6 mb-4 text-[15.5px] leading-[1.7] text-[color:var(--text)] space-y-1.5 max-w-full break-words"
-      : "list-decimal pl-6 mb-4 text-[15.5px] leading-[1.7] text-[color:var(--text)] space-y-1.5 max-w-full break-words";
+    const size = compact ? "text-[14.5px] leading-[1.65] space-y-1" : "text-[15.5px] leading-[1.7] space-y-1.5";
+    const cls = (listBuf.type === "ul" ? "list-disc" : "list-decimal") +
+      " pl-6 mb-4 text-[color:var(--text)] max-w-full break-words " + size;
     out.push(
       <Tag key={idx++} className={cls} style={{ overflowWrap: "anywhere" }}>
         {listBuf.items.map((item, j) => (
-          <li key={j} className="max-w-full break-words" style={{ overflowWrap: "anywhere" }}>{renderInline(item)}</li>
+          <li key={j} className="max-w-full break-words" style={{ overflowWrap: "anywhere" }}>
+            {renderInline(item.text)}
+            {item.sub.length > 0 && (
+              <ul className="list-[circle] pl-5 mt-1.5 space-y-1">
+                {item.sub.map((t, k) => <li key={k}>{renderInline(t)}</li>)}
+              </ul>
+            )}
+          </li>
         ))}
       </Tag>
     );
@@ -202,7 +215,7 @@ function renderBlocks(blocks: MdBlock[], compact: boolean): ReactNode[] {
         listBuf.items.push(...block.items);
       } else {
         flushList();
-        listBuf = { type: block.type, items: [...block.items] } as { type: "ul" | "ol"; items: string[] };
+        listBuf = { type: block.type, items: [...block.items] } as { type: "ul" | "ol"; items: ListItem[] };
       }
       continue;
     }
@@ -271,6 +284,11 @@ function renderBlocks(blocks: MdBlock[], compact: boolean): ReactNode[] {
 
   flushList();
   return out;
+}
+
+/* one line of inline markdown (code, links, emphasis) */
+export function InlineMarkdown({ text }: { text: string }) {
+  return <>{renderInline(text)}</>;
 }
 
 export function Markdown({ source, className, compact = false }: { source: string; className?: string; compact?: boolean }) {
